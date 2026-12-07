@@ -37,7 +37,7 @@ public sealed class ShellViewModel : ViewModelBase
         };
 
         _selectedNav = NavItems[0];
-        VersionText = "v0.4.0 · 完整功能";
+        VersionText = "v0.6.0 · 批量管理";
         source.SnapshotReady += OnSnapshotReady;
     }
 

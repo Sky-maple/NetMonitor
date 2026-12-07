@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using Microsoft.Extensions.Logging;
 using NetMonitor.Core.Abstractions;
+using NetMonitor.Core.Models;
 
 namespace NetMonitor.Capture.Firewall;
 
@@ -128,6 +129,107 @@ public sealed class FirewallControlManager : IControlManager
         }
     }
 
+    /// <summary>
+    /// 批量应用：一次取得防火墙规则集合，循环增删，最后统一持久化。
+    /// 比循环调用 <see cref="Apply"/> 少 N-1 次 COM 枚举，软件多时差别明显。
+    /// </summary>
+    public IReadOnlyList<ControlResult> ApplyBatch(IReadOnlyList<ControlRule> rules)
+    {
+        if (!IsAdministrator)
+        {
+            foreach (ControlRule rule in rules)
+            {
+                _store.AppendAudit(rule.AppPath, "拒绝", "需要管理员权限", DateTimeOffset.UtcNow);
+            }
+
+            throw new UnauthorizedAccessException("联网控制需要管理员权限。请以管理员身份重新启动 NetMonitor。");
+        }
+
+        var results = new List<ControlResult>(rules.Count);
+        var now = DateTimeOffset.UtcNow;
+
+        lock (_gate)
+        {
+            dynamic firewallRules = GetRules();
+
+            foreach (ControlRule rule in rules)
+            {
+                try
+                {
+                    RemoveFirewallRules(rule.AppPath, firewallRules);
+                    if (rule.Mode != ControlMode.Unrestricted)
+                    {
+                        bool enabledAtStart = rule.Mode == ControlMode.Blocked;
+                        AddFirewallRules(rule, enabledAtStart, firewallRules);
+                    }
+
+                    int index = _rules.FindIndex(r =>
+                        string.Equals(r.AppPath, rule.AppPath, StringComparison.OrdinalIgnoreCase));
+                    if (index >= 0)
+                    {
+                        _rules[index] = rule;
+                    }
+                    else
+                    {
+                        _rules.Add(rule);
+                    }
+
+                    _store.AppendAudit(rule.AppPath, rule.Mode.ToString(), rule.Reason ?? rule.ModeText, now);
+                    results.Add(ControlResult.Ok(rule.AppPath, rule.ModeText));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "批量控制失败：{App}", rule.AppPath);
+                    _store.AppendAudit(rule.AppPath, "失败", ex.Message, now);
+                    results.Add(ControlResult.Fail(rule.AppPath, ex.Message));
+                }
+            }
+
+            // 一次事务写入所有成功的规则。
+            IReadOnlyList<ControlRule> accepted = results.Where(r => r.Success)
+                .Select(r => _rules.First(x => string.Equals(x.AppPath, r.AppPath, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+            _store.SaveBatch(accepted);
+        }
+
+        return results;
+    }
+
+    public IReadOnlyList<ControlResult> RemoveBatch(IReadOnlyList<string> appPaths)
+    {
+        var results = new List<ControlResult>(appPaths.Count);
+        var now = DateTimeOffset.UtcNow;
+
+        lock (_gate)
+        {
+            dynamic firewallRules = GetRules();
+            foreach (string appPath in appPaths)
+            {
+                try
+                {
+                    RemoveFirewallRules(appPath, firewallRules);
+                    int index = _rules.FindIndex(r =>
+                        string.Equals(r.AppPath, appPath, StringComparison.OrdinalIgnoreCase));
+                    if (index >= 0)
+                    {
+                        _rules.RemoveAt(index);
+                    }
+
+                    _store.Delete(appPath);
+                    _store.AppendAudit(appPath, "恢复联网", "批量恢复：已删除防火墙规则", now);
+                    results.Add(ControlResult.Ok(appPath, "已恢复联网"));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "批量恢复失败：{App}", appPath);
+                    results.Add(ControlResult.Fail(appPath, ex.Message));
+                }
+            }
+        }
+
+        return results;
+    }
+
     public void Remove(string appPath)
     {
         lock (_gate)
@@ -149,6 +251,13 @@ public sealed class FirewallControlManager : IControlManager
 
     public void SetEnforcement(string appPath, bool enforced)
     {
+        SetEnforcement(appPath, NetworkDirection.Outbound, enforced);
+        SetEnforcement(appPath, NetworkDirection.Inbound, enforced);
+    }
+
+    /// <summary>方向级启停：出站只改 OUT 规则，入站只改 IN 规则。</summary>
+    public void SetEnforcement(string appPath, NetworkDirection direction, bool enforced)
+    {
         if (!IsAdministrator)
         {
             return;
@@ -158,14 +267,13 @@ public sealed class FirewallControlManager : IControlManager
         {
             ControlRule? rule = _rules.FirstOrDefault(r =>
                 string.Equals(r.AppPath, appPath, StringComparison.OrdinalIgnoreCase));
-            if (rule is null || rule.Mode != ControlMode.Throttled || rule.Enforced == enforced)
+            if (rule is null || rule.Mode != ControlMode.Throttled)
             {
                 return;
             }
 
             dynamic rules = GetRules();
-            string outbound = RuleName(appPath, isOutbound: true);
-            string inbound = RuleName(appPath, isOutbound: false);
+            string target = RuleName(appPath, isOutbound: direction == NetworkDirection.Outbound);
 
             foreach (object? item in rules)
             {
@@ -176,15 +284,25 @@ public sealed class FirewallControlManager : IControlManager
 
                 dynamic existing = item;
                 string? name = existing.Name as string;
-                if (string.Equals(name, outbound, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(name, inbound, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(name, target, StringComparison.OrdinalIgnoreCase))
                 {
                     existing.Enabled = enforced;
                 }
             }
 
-            _rules[_rules.IndexOf(rule)] = rule with { Enforced = enforced };
-            _store.Save(_rules[_rules.IndexOf(rule)]);
+            // Enforced 字段表示"至少一个方向正在节流"，供 UI 展示。
+            bool anyEnforced = direction == NetworkDirection.Outbound
+                ? enforced || rule.InboundThrottled
+                : enforced || rule.OutboundThrottled;
+            ControlRule updated = rule with
+            {
+                Enforced = anyEnforced,
+                OutboundThrottled = direction == NetworkDirection.Outbound ? enforced : rule.OutboundThrottled,
+                InboundThrottled = direction == NetworkDirection.Inbound ? enforced : rule.InboundThrottled,
+            };
+            int idx = _rules.IndexOf(rule);
+            _rules[idx] = updated;
+            _store.Save(updated);
         }
     }
 
@@ -213,9 +331,9 @@ public sealed class FirewallControlManager : IControlManager
         }
     }
 
-    private void AddFirewallRules(ControlRule rule, bool enabled)
+    private void AddFirewallRules(ControlRule rule, bool enabled, dynamic? rules = null)
     {
-        dynamic rules = GetRules();
+        rules ??= GetRules();
         AddOne(rules, RuleName(rule.AppPath, true), NetFwDirectionOut, rule, enabled);
         AddOne(rules, RuleName(rule.AppPath, false), NetFwDirectionIn, rule, enabled);
     }
@@ -235,9 +353,9 @@ public sealed class FirewallControlManager : IControlManager
         rules.Add(firewallRule);
     }
 
-    private static void RemoveFirewallRules(string appPath)
+    private static void RemoveFirewallRules(string appPath, dynamic? rules = null)
     {
-        dynamic rules = GetRules();
+        rules ??= GetRules();
         string outbound = RuleName(appPath, true);
         string inbound = RuleName(appPath, false);
 

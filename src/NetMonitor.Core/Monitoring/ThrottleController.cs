@@ -6,16 +6,14 @@ namespace NetMonitor.Core.Monitoring;
 /// <summary>
 /// 粗粒度限速器：速率超限时用防火墙规则短暂禁网，冷却后放开一个窗口再测。
 /// <para>
-/// 这是"节流"而非"平滑整形"——每秒的启停会让流量呈锯齿状。Windows Firewall 本身
-/// 不提供按程序带宽上限；真正的平滑限速需要 WFP callout 内核驱动。
-/// 这里选择诚实、可验证、不需要额外驱动的方案，并在 UI 明示其抖动特性。
+/// 上下行独立判定：上行超限只启停出站规则，下行超限只启停入站规则。
+/// 这是"节流"而非"平滑整形"——每秒的启停会让流量呈锯齿状。Windows Firewall
+/// 本身不提供按程序带宽上限；真正的平滑限速需要 WFP callout 内核驱动。
 /// </para>
 /// </summary>
 public sealed class ThrottleController
 {
-    /// <summary>超限后的禁网时长。太短会频繁抖动，太长会让用户觉得"卡死"。</summary>
     private static readonly TimeSpan CoolDown = TimeSpan.FromSeconds(2);
-
     private static readonly TimeSpan ProbeWindow = TimeSpan.FromSeconds(1);
 
     private readonly IControlManager _manager;
@@ -49,39 +47,70 @@ public sealed class ThrottleController
             }
 
             ProcessSnapshot? process = FindProcess(snapshot, rule.AppPath);
-            double rate = process is null ? 0d : process.UploadBytesPerSecond + process.DownloadBytesPerSecond;
+            EvaluateDirection(
+                rule,
+                NetworkDirection.Outbound,
+                process?.UploadBytesPerSecond ?? 0d,
+                rule.EffectiveUpLimit,
+                state.Up,
+                now,
+                actions);
 
-            if (state.BlockedUntil > now)
-            {
-                // 还在冷却窗口，保持禁网。
-                continue;
-            }
-
-            if (state.BlockedUntil != default)
-            {
-                // 冷却结束：放开一个探测窗口，看真实速率是否已经降下来。
-                _manager.SetEnforcement(rule.AppPath, false);
-                state.BlockedUntil = default;
-                state.ProbeUntil = now + ProbeWindow;
-                actions.Add($"恢复探测：{rule.DisplayName}");
-                continue;
-            }
-
-            if (state.ProbeUntil > now)
-            {
-                continue;
-            }
-
-            if (process is not null && rule.LimitBytesPerSecond > 0 && rate > rule.LimitBytesPerSecond * 1.05d)
-            {
-                _manager.SetEnforcement(rule.AppPath, true);
-                state.BlockedUntil = now + CoolDown;
-                actions.Add($"超限节流：{rule.DisplayName} 当前 {rate / 1024d / 1024d:0.#} MB/s > " +
-                            $"{rule.LimitBytesPerSecond / 1024d / 1024d:0.#} MB/s");
-            }
+            EvaluateDirection(
+                rule,
+                NetworkDirection.Inbound,
+                process?.DownloadBytesPerSecond ?? 0d,
+                rule.EffectiveDownLimit,
+                state.Down,
+                now,
+                actions);
         }
 
         LastActions = actions;
+    }
+
+    private void EvaluateDirection(
+        ControlRule rule,
+        NetworkDirection direction,
+        double rate,
+        long limit,
+        DirectionState state,
+        DateTimeOffset now,
+        List<string> actions)
+    {
+        string arrow = direction == NetworkDirection.Outbound ? "↑" : "↓";
+
+        if (limit <= 0)
+        {
+            return; // 该方向不限速
+        }
+
+        if (state.BlockedUntil > now)
+        {
+            return; // 冷却窗口内，保持该方向禁网
+        }
+
+        if (state.BlockedUntil != default)
+        {
+            _manager.SetEnforcement(rule.AppPath, direction, false);
+            state.BlockedUntil = default;
+            state.ProbeUntil = now + ProbeWindow;
+            actions.Add($"恢复{arrow}探测：{rule.DisplayName}");
+            return;
+        }
+
+        if (state.ProbeUntil > now)
+        {
+            return;
+        }
+
+        if (rate > limit * 1.05d)
+        {
+            _manager.SetEnforcement(rule.AppPath, direction, true);
+            state.BlockedUntil = now + CoolDown;
+            actions.Add($"超限{arrow}节流：{rule.DisplayName} 当前 {rate / 1024d / 1024d:0.#} MB/s > " +
+                        $"{limit / 1024d / 1024d:0.#} MB/s");
+        }
     }
 
     private static ProcessSnapshot? FindProcess(MonitorSnapshot snapshot, string appPath)
@@ -98,6 +127,13 @@ public sealed class ThrottleController
     }
 
     private sealed class ThrottleState
+    {
+        public DirectionState Up { get; } = new();
+
+        public DirectionState Down { get; } = new();
+    }
+
+    private sealed class DirectionState
     {
         public DateTimeOffset BlockedUntil { get; set; }
 

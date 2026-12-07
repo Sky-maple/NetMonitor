@@ -11,8 +11,9 @@ namespace NetMonitor.Core.Tests;
 public sealed class AlertAndThrottleTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
-    private static readonly bool[] OnlyTrue = { true };
-    private static readonly bool[] TrueThenFalse = { true, false };
+    // 上下行独立限速后，每次判定会对两个方向各调用一次 SetEnforcement。
+    private static readonly bool[] OnlyTrue = { true, true };
+    private static readonly bool[] TrueThenFalse = { true, true, false, false };
 
     [Fact]
     public void Threshold_Alert_Fires_Once_Per_Cooldown()
@@ -93,6 +94,74 @@ public sealed class AlertAndThrottleTests
         Assert.Equal(TrueThenFalse, manager.EnforcementCalls);
     }
 
+    [Fact]
+    public void Throttle_上下行独立_仅超限方向被禁()
+    {
+        var clock = new FakeClock { UtcNow = T0 };
+        var manager = new FakeControlManager();
+        manager.RulesForTest.Add(new ControlRule(
+            @"C:\tools\app.exe",
+            "app",
+            ControlMode.Throttled,
+            0,
+            T0,
+            null,
+            false,
+            UploadBytesPerSecond: 1024 * 1024,   // 上行 1 MB/s
+            DownloadBytesPerSecond: 50 * 1024 * 1024)); // 下行 50 MB/s（不会超限）
+
+        var controller = new ThrottleController(manager, clock);
+        // 上行 5 MB/s 超限；下行 1 MB/s 未超限
+        ProcessSnapshot p = Process(9, "app.exe", 5L * 1024 * 1024, 1L * 1024 * 1024,
+            imagePath: @"C:\tools\app.exe");
+
+        controller.Evaluate(Snapshot(clock.UtcNow, p));
+
+        Assert.Contains((NetworkDirection.Outbound, true), manager.DirectionCalls);
+        Assert.DoesNotContain((NetworkDirection.Inbound, true), manager.DirectionCalls);
+    }
+
+    [Fact]
+    public void ControlRule_上下行限额与文案正确()
+    {
+        var rule = new ControlRule(
+            @"C:\tools\app.exe", "app", ControlMode.Throttled, 0, T0, null, false,
+            UploadBytesPerSecond: 256 * 1024, DownloadBytesPerSecond: 2 * 1024 * 1024);
+
+        Assert.Equal(256 * 1024, rule.EffectiveUpLimit);
+        Assert.Equal(2 * 1024 * 1024, rule.EffectiveDownLimit);
+        Assert.Contains("↑256 KB/s", rule.ModeText);
+        Assert.Contains("↓2 MB/s", rule.ModeText);
+
+        // 旧格式（只设合计限额）仍兼容
+        var legacy = new ControlRule(@"C:\a.exe", "a", ControlMode.Throttled, 1024, T0, null, false);
+        Assert.Equal(1024, legacy.EffectiveUpLimit);
+        Assert.Equal(1024, legacy.EffectiveDownLimit);
+    }
+
+    [Fact]
+    public void ApplyBatch_部分失败仍逐条报告()
+    {
+        var fake = new FakeControlManager();
+        fake.FailOn(@"C:\tools\bad.exe");
+        IControlManager manager = fake; // 默认接口实现需经接口引用调用
+
+        var rules = new[]
+        {
+            new ControlRule(@"C:\tools\good1.exe", "g1", ControlMode.Blocked, 0, T0, null, true),
+            new ControlRule(@"C:\tools\bad.exe", "bad", ControlMode.Blocked, 0, T0, null, true),
+            new ControlRule(@"C:\tools\good2.exe", "g2", ControlMode.Blocked, 0, T0, null, true),
+        };
+
+        IReadOnlyList<ControlResult> results = manager.ApplyBatch(rules);
+
+        Assert.Equal(3, results.Count);
+        Assert.Equal(2, results.Count(r => r.Success));
+        ControlResult failed = Assert.Single(results, r => !r.Success);
+        Assert.Equal(@"C:\tools\bad.exe", failed.AppPath);
+        Assert.Contains("模拟应用失败", failed.Message);
+    }
+
     private static ProcessSnapshot Process(
         int pid,
         string name,
@@ -133,9 +202,14 @@ public sealed class AlertAndThrottleTests
 
     private sealed class FakeControlManager : IControlManager
     {
+        private readonly HashSet<string> _failPaths = new(StringComparer.OrdinalIgnoreCase);
+
         public List<ControlRule> RulesForTest { get; } = new();
 
         public List<bool> EnforcementCalls { get; } = new();
+
+        /// <summary>方向级调用记录：(方向, 是否启用)。</summary>
+        public List<(NetworkDirection Direction, bool Enabled)> DirectionCalls { get; } = new();
 
         public bool Enforced { get; private set; }
 
@@ -143,9 +217,19 @@ public sealed class AlertAndThrottleTests
 
         public IReadOnlyList<ControlRule> Rules => RulesForTest;
 
+        public void FailOn(string appPath) => _failPaths.Add(appPath);
+
         public bool IsEnforced(string appPath) => Enforced;
 
-        public void Apply(ControlRule rule) => RulesForTest.Add(rule);
+        public void Apply(ControlRule rule)
+        {
+            if (_failPaths.Contains(rule.AppPath))
+            {
+                throw new InvalidOperationException("模拟应用失败");
+            }
+
+            RulesForTest.Add(rule);
+        }
 
         public void Remove(string appPath) => RulesForTest.Clear();
 
@@ -153,6 +237,12 @@ public sealed class AlertAndThrottleTests
         {
             Enforced = enforced;
             EnforcementCalls.Add(enforced);
+        }
+
+        public void SetEnforcement(string appPath, NetworkDirection direction, bool enforced)
+        {
+            DirectionCalls.Add((direction, enforced));
+            SetEnforcement(appPath, enforced);
         }
     }
 }

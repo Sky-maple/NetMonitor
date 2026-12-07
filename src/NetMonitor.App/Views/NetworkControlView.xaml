@@ -4,120 +4,234 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:NetMonitor.App.ViewModels"
+             xmlns:core="clr-namespace:NetMonitor.Core.Models;assembly=NetMonitor.Core"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:NetworkControlViewModel}"
              Background="{StaticResource BgBrush}">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="22,20,22,20">
-        <StackPanel>
-            <Grid Margin="0,0,0,14">
-                <TextBlock Text="网络管理" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
-                <Button Content="刷新" Style="{StaticResource GhostButton}" HorizontalAlignment="Right"
-                        Command="{Binding RefreshCommand}" />
+    <Grid Margin="22,20,22,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="230" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题 -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="网络管理" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+            <Button Content="刷新" Style="{StaticResource GhostButton}" HorizontalAlignment="Right"
+                    Command="{Binding RefreshCommand}" />
+        </Grid>
+
+        <!-- 警示条 -->
+        <Border Grid.Row="1" Background="#FF2A2416" BorderBrush="#FF5A4720" BorderThickness="1"
+                CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource WarnBrush}"
+                           FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="所有操作创建真实的 Windows Firewall 规则并写入审计日志；关键系统进程已保护，不会误禁导致断网。"
+                           Foreground="{StaticResource TextMutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- 软件列表 + 筛选 -->
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 筛选工具栏 -->
+                <Grid Grid.Row="0" Margin="14,12,14,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBox Grid.Column="0" Style="{StaticResource DarkTextBox}" Height="30"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}"
+                             ToolTip="搜索软件名 / 进程名 / 路径" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+                        <RadioButton Content="全部" GroupName="AppFilter" Margin="0,0,10,0"
+                                     IsChecked="{Binding FilterMode, Converter={StaticResource EnumToBool},
+                                         ConverterParameter={x:Static vm:AppFilterMode.All}}" />
+                        <RadioButton Content="系统组件" GroupName="AppFilter" Margin="0,0,10,0"
+                                     IsChecked="{Binding FilterMode, Converter={StaticResource EnumToBool},
+                                         ConverterParameter={x:Static vm:AppFilterMode.System}}" />
+                        <RadioButton Content="个人软件" GroupName="AppFilter" Margin="0,0,10,0"
+                                     IsChecked="{Binding FilterMode, Converter={StaticResource EnumToBool},
+                                         ConverterParameter={x:Static vm:AppFilterMode.User}}" />
+                        <RadioButton Content="未知" GroupName="AppFilter"
+                                     IsChecked="{Binding FilterMode, Converter={StaticResource EnumToBool},
+                                         ConverterParameter={x:Static vm:AppFilterMode.Unknown}}" />
+                    </StackPanel>
+
+                    <CheckBox Grid.Column="2" Content="仅已配置" Margin="16,0,0,0"
+                              IsChecked="{Binding ShowOnlyConfigured}" ToolTip="只看已有控制规则的软件" />
+                    <CheckBox Grid.Column="3" Content="隐藏关键系统进程" Margin="16,0,0,0"
+                              IsChecked="{Binding HideCritical}" ToolTip="svchost/csrss 等关键进程不允许控制" />
+                </Grid>
+
+                <!-- 软件表 -->
+                <DataGrid Grid.Row="1" ItemsSource="{Binding View}"
+                          AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="None" RowHeight="34"
+                          Background="Transparent" BorderThickness="0"
+                          SelectionMode="Single" SelectionUnit="FullRow"
+                          EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="" Width="34">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay,
+                                                  UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding CanControl}"
+                                              ToolTip="关键系统进程禁止控制" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="软件" Width="*" MinWidth="200">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="4,0,0,0">
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding ImagePath}" FontSize="10"
+                                                   Foreground="{StaticResource TextMutedBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTextColumn Header="分类" Binding="{Binding CategoryText}" Width="80"
+                                            Foreground="{StaticResource TextMutedBrush}" FontSize="11" />
+                        <DataGridTextColumn Header="实例" Binding="{Binding InstanceCount}" Width="50"
+                                            Foreground="{StaticResource TextMutedBrush}" FontSize="11" />
+                        <DataGridTextColumn Header="↑ 上行" Binding="{Binding UpSpeedText}" Width="90"
+                                            Foreground="{StaticResource UpBrush}" FontSize="11" />
+                        <DataGridTextColumn Header="↓ 下行" Binding="{Binding DownSpeedText}" Width="90"
+                                            Foreground="{StaticResource DownBrush}" FontSize="11" />
+                        <DataGridTextColumn Header="状态" Binding="{Binding RuleText}" Width="150"
+                                            Foreground="{StaticResource WarnBrush}" FontSize="11" />
+                    </DataGrid.Columns>
+                </DataGrid>
             </Grid>
+        </Border>
 
-            <Border Background="#FF2A2416" BorderBrush="#FF5A4720" BorderThickness="1"
-                    CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource WarnBrush}"
-                               FontSize="12" TextWrapping="Wrap" />
-                    <TextBlock Text="所有操作都会创建真实的 Windows Firewall 规则，并写入审计日志；不会只在界面上假装生效。"
-                               Foreground="{StaticResource TextMutedBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
+        <!-- 批量操作 -->
+        <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid Margin="0,0,0,10">
+                    <TextBlock Text="{Binding SelectionSummary}" FontSize="13" FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="全选可见" Style="{StaticResource GhostButton}"
+                                Command="{Binding SelectAllCommand}" />
+                        <Button Content="清空选择" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                Command="{Binding SelectNoneCommand}" />
+                    </StackPanel>
+                </Grid>
 
-            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                 <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Text="对程序实施联网控制" FontSize="13" FontWeight="SemiBold"
-                               Margin="0,0,0,10" />
+                    <CheckBox Grid.Row="0" Grid.Column="0" Content="上行限速" IsChecked="{Binding LimitUpload}"
+                              VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding UploadPresets}"
+                              DisplayMemberPath="Label" SelectedValuePath="Label"
+                              SelectedValue="{Binding UploadPreset}" Height="28" />
+                    <CheckBox Grid.Row="0" Grid.Column="2" Content="下行限速" IsChecked="{Binding LimitDownload}"
+                              VerticalAlignment="Center" Margin="16,0,8,0" />
+                    <ComboBox Grid.Row="0" Grid.Column="3" ItemsSource="{Binding DownloadPresets}"
+                              DisplayMemberPath="Label" SelectedValuePath="Label"
+                              SelectedValue="{Binding DownloadPreset}" Height="28" />
 
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="150" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="批量禁网" Style="{StaticResource GhostButton}"
+                                Command="{Binding BlockSelectedCommand}" Foreground="{StaticResource UpBrush}" />
+                        <Button Content="批量限速" Style="{StaticResource GhostButton}" Margin="10,0,0,0"
+                                Command="{Binding LimitSelectedCommand}" Foreground="{StaticResource WarnBrush}" />
+                        <Button Content="批量恢复" Style="{StaticResource GhostButton}" Margin="10,0,0,0"
+                                Command="{Binding RestoreSelectedCommand}" Foreground="{StaticResource DownBrush}" />
+                    </StackPanel>
 
-                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,8">
-                            <TextBlock Text="选择程序（有网络活动的进程）" Style="{StaticResource CardLabel}" />
-                            <ComboBox ItemsSource="{Binding Processes}" SelectedItem="{Binding SelectedProcess}"
-                                      DisplayMemberPath="DisplayName" Height="32" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
-                            <TextBlock Text="限速上限 MB/s" Style="{StaticResource CardLabel}" />
-                            <TextBox Style="{StaticResource DarkTextBox}" Height="32"
-                                     Text="{Binding LimitMbps, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2">
-                            <TextBlock Text="备注（写入审计日志）" Style="{StaticResource CardLabel}" />
-                            <TextBox Style="{StaticResource DarkTextBox}" Height="32"
-                                     Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,14,0,0">
-                        <Button Content="禁止联网" Style="{StaticResource GhostButton}"
-                                Command="{Binding BlockCommand}" Foreground="{StaticResource UpBrush}" />
-                        <Button Content="设置限速" Style="{StaticResource GhostButton}" Margin="10,0,0,0"
-                                Command="{Binding LimitCommand}" Foreground="{StaticResource WarnBrush}" />
+                    <StackPanel Grid.Row="1" Grid.Column="4" Margin="16,10,0,0">
+                        <TextBlock Text="备注（写入审计日志）" Style="{StaticResource CardLabel}" />
+                        <TextBox Style="{StaticResource DarkTextBox}" Height="28"
+                                 Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
                 </Grid>
-            </Border>
+            </StackPanel>
+        </Border>
 
-            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="已生效控制" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10" />
-                    <ListBox ItemsSource="{Binding Rules}" Background="Transparent" BorderThickness="0"
-                             MaxHeight="230" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="4,5">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="120" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="90" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding AppPath}" FontSize="10"
-                                                   Foreground="{StaticResource TextMutedBrush}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding ModeText}" FontSize="11"
-                                               VerticalAlignment="Center" Foreground="{StaticResource WarnBrush}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Enforced}" FontSize="11"
-                                               VerticalAlignment="Center" Foreground="{StaticResource TextMutedBrush}" />
-                                    <Button Grid.Column="3" Content="恢复联网" Style="{StaticResource GhostButton}"
-                                            Command="{Binding DataContext.RestoreCommand,
-                                                RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </StackPanel>
-            </Border>
+        <!-- 已生效规则 -->
+        <Border Grid.Row="4" Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="已生效控制（点“恢复”单独解除）" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <ListBox ItemsSource="{Binding Rules}" Background="Transparent" BorderThickness="0"
+                         MaxHeight="150" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="4,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="190" />
+                                    <ColumnDefinition Width="70" />
+                                    <ColumnDefinition Width="80" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding AppPath}" FontSize="10"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding ModeText}" FontSize="11"
+                                           VerticalAlignment="Center" Foreground="{StaticResource WarnBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding Enforced}" FontSize="11"
+                                           VerticalAlignment="Center" Foreground="{StaticResource TextMutedBrush}" />
+                                <Button Grid.Column="3" Content="恢复" Style="{StaticResource GhostButton}"
+                                        Command="{Binding DataContext.RestoreRuleCommand,
+                                            RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
 
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <TextBlock Text="审计日志（最近 30 条）" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8" />
-                    <TextBlock Text="{Binding AuditText}" FontFamily="Consolas, Microsoft YaHei UI"
-                               FontSize="11" Foreground="{StaticResource TextMutedBrush}"
-                               TextWrapping="Wrap" LineHeight="18" />
-                </StackPanel>
-            </Border>
-        </StackPanel>
-    </ScrollViewer>
+        <!-- 审计 -->
+        <Border Grid.Row="5" Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Text="审计日志（最近 40 条）" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <TextBlock Text="{Binding AuditText}" FontFamily="Consolas, Microsoft YaHei UI"
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" LineHeight="18" MaxHeight="120" />
+            </StackPanel>
+        </Border>
+    </Grid>
 </UserControl>
