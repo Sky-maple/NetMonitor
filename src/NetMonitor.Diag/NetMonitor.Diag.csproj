@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>NetMonitor.Diag</RootNamespace>
+    <AssemblyName>NetMonitor.Diag</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetMonitor.Core\NetMonitor.Core.csproj" />
+    <ProjectReference Include="..\NetMonitor.Capture\NetMonitor.Capture.csproj" />
+  </ItemGroup>
+
+</Project>

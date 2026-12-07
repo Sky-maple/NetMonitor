@@ -1,0 +1,83 @@
+# ============================================================
+# NetMonitor · Git 排除规则
+# 原则：只提交源码、配置、文档；一切可重建/本地相关的东西都不入库。
+# ============================================================
+
+# ---------- 构建产物（每个项目下的 bin / obj）----------
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+[Ll]og/
+artifacts/
+out/
+
+# ---------- 发布输出 ----------
+# publish/ 里有 757 MB 的 exe/zip/符号，exe 可从源码重新构建，不入库。
+# 已打好的 exe 保留在你本地磁盘，只是不提交。
+publish/
+
+# ---------- NuGet ----------
+# 本项目把包还原到仓库内的 .packages（见 NuGet.config），体积 1.3 GB。
+.packages/
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+project.assets.json
+
+# ---------- IDE / 编辑器 ----------
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.userprefs
+*.sln.docstates
+*.sln.iml
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# ---------- 测试结果与覆盖率 ----------
+[Tt]est[Rr]esults/
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+CoverletOutput/
+TestResults/
+
+# ---------- 运行时数据与日志（本地生成）----------
+logs/
+data/
+*.log
+*.log.*
+*.etl
+*.tmp
+*.temp
+*.swp
+
+# ---------- 编译中间/二进制文件（防止误加单文件）----------
+# 原生调试符号体积巨大（SkiaSharp.pdb 单个 80 MB），且非运行必需。
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.obj
+*.cache
+*.tlog
+*.lastbuildstate
+
+# ---------- 系统杂项 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
+
+# ------------------------------------------------------------
+# 以上之外的源码（*.cs / *.xaml / *.csproj / *.props / *.sln /
+# NuGet.config / README / docs/*.md）均可正常提交。
+# ------------------------------------------------------------

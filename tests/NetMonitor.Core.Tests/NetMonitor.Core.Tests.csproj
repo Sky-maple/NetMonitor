@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 需要 windows TFM 才能引用 Capture（P/Invoke 项目），
+         这样才能覆盖端口字节序等原生互操作的关键逻辑 -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>NetMonitor.Core.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NetMonitor.Core\NetMonitor.Core.csproj" />
+    <ProjectReference Include="..\..\src\NetMonitor.Capture\NetMonitor.Capture.csproj" />
+    <ProjectReference Include="..\..\src\NetMonitor.Storage\NetMonitor.Storage.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,129 @@
+<UserControl x:Class="NetMonitor.App.Views.ConnectionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:NetMonitor.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:ConnectionsViewModel}"
+             Background="{StaticResource BgBrush}">
+
+    <UserControl.Resources>
+        <Style x:Key="CellText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Consolas, Microsoft YaHei UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="22,20,22,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="网络连接" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+            <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Text="{Binding SummaryText}" Style="{StaticResource Muted}" />
+        </Grid>
+
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <StackPanel Orientation="Horizontal">
+                <TextBox Style="{StaticResource DarkTextBox}" Width="230"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}"
+                         ToolTip="按进程 / IP / 端口搜索" />
+
+                <TextBlock Text="协议：" Style="{StaticResource Muted}" Margin="14,0,6,0" VerticalAlignment="Center" />
+                <RadioButton Content="全部" GroupName="Proto"
+                             IsChecked="{Binding ProtocolFilter, Converter={StaticResource EnumToBool}, ConverterParameter=All}" />
+                <RadioButton Content="TCP" GroupName="Proto" Margin="10,0,0,0"
+                             IsChecked="{Binding ProtocolFilter, Converter={StaticResource EnumToBool}, ConverterParameter=Tcp}" />
+                <RadioButton Content="UDP" GroupName="Proto" Margin="10,0,0,0"
+                             IsChecked="{Binding ProtocolFilter, Converter={StaticResource EnumToBool}, ConverterParameter=Udp}" />
+
+                <CheckBox Content="只看有字节估算的" Margin="16,0,0,0" IsChecked="{Binding HideWithoutBytes}" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock Text="排序：" Style="{StaticResource Muted}" Margin="0,0,8,0" />
+                <RadioButton Content="总流量" GroupName="ConnSort"
+                             IsChecked="{Binding SortMode, Converter={StaticResource EnumToBool}, ConverterParameter=TotalBytes}" />
+                <RadioButton Content="上传" GroupName="ConnSort" Margin="10,0,0,0"
+                             IsChecked="{Binding SortMode, Converter={StaticResource EnumToBool}, ConverterParameter=Upload}" />
+                <RadioButton Content="下载" GroupName="ConnSort" Margin="10,0,0,0"
+                             IsChecked="{Binding SortMode, Converter={StaticResource EnumToBool}, ConverterParameter=Download}" />
+                <RadioButton Content="进程" GroupName="ConnSort" Margin="10,0,0,0"
+                             IsChecked="{Binding SortMode, Converter={StaticResource EnumToBool}, ConverterParameter=Process}" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="2" Background="#FF2A2416" BorderBrush="#FF5A4720" BorderThickness="1"
+                CornerRadius="8" Padding="12,8" Margin="0,0,0,10"
+                Visibility="{Binding HasSnapshot, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="{Binding EstimateNotice}" Foreground="{StaticResource WarnBrush}"
+                       FontSize="11.5" TextWrapping="Wrap" />
+        </Border>
+
+        <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10"
+                Padding="2,2,4,4">
+            <DataGrid ItemsSource="{Binding View}"
+                      AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeRows="False"
+                      HeadersVisibility="Column" GridLinesVisibility="None"
+                      RowHeight="36" Background="Transparent" BorderThickness="0"
+                      EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
+                      ScrollViewer.HorizontalScrollBarVisibility="Auto">
+
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="协议" Binding="{Binding ProtocolText}" Width="76" />
+                    <DataGridTextColumn Header="进程" Binding="{Binding ProcessText}" Width="*" MinWidth="150">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="62" />
+                    <DataGridTextColumn Header="本地地址" Binding="{Binding LocalEndpoint}" Width="180" />
+                    <DataGridTextColumn Header="远端地址" Binding="{Binding RemoteEndpoint}" Width="180" />
+                    <DataGridTextColumn Header="状态" Binding="{Binding State}" Width="104" />
+                    <DataGridTextColumn Header="存活" Binding="{Binding AgeText}" Width="70" />
+                    <DataGridTemplateColumn Header="上传(估算)" Width="104">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Style="{StaticResource CellText}" Text="{Binding UploadText}"
+                                           Foreground="{StaticResource UpBrush}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="下载(估算)" Width="104">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Style="{StaticResource CellText}" Text="{Binding DownloadText}"
+                                           Foreground="{StaticResource DownBrush}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="字节来源" Width="80">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="估算" FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="{Binding HasByteEstimate, Converter={StaticResource BoolToVis}}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+    </Grid>
+</UserControl>

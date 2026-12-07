@@ -1,0 +1,113 @@
+<UserControl x:Class="NetMonitor.App.Views.HistoryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+             xmlns:vm="clr-namespace:NetMonitor.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:HistoryViewModel}"
+             Background="{StaticResource BgBrush}">
+
+    <Grid Margin="22,20,22,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="历史统计" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+            <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Text="{Binding SummaryText}" Style="{StaticResource Muted}" />
+        </Grid>
+
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="时间范围：" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <RadioButton Content="24 小时" GroupName="Range"
+                             IsChecked="{Binding RangeDays, Converter={StaticResource EnumToBool}, ConverterParameter=1}" />
+                <RadioButton Content="7 天" GroupName="Range" Margin="10,0,0,0"
+                             IsChecked="{Binding RangeDays, Converter={StaticResource EnumToBool}, ConverterParameter=7}" />
+                <RadioButton Content="30 天" GroupName="Range" Margin="10,0,0,0"
+                             IsChecked="{Binding RangeDays, Converter={StaticResource EnumToBool}, ConverterParameter=30}" />
+
+                <TextBlock Text="粒度：" Style="{StaticResource Muted}" Margin="24,0,8,0" VerticalAlignment="Center" />
+                <RadioButton Content="小时" GroupName="Gran"
+                             IsChecked="{Binding Granularity, Converter={StaticResource EnumToBool}, ConverterParameter=Hour}" />
+                <RadioButton Content="日" GroupName="Gran" Margin="10,0,0,0"
+                             IsChecked="{Binding Granularity, Converter={StaticResource EnumToBool}, ConverterParameter=Day}" />
+                <RadioButton Content="周" GroupName="Gran" Margin="10,0,0,0"
+                             IsChecked="{Binding Granularity, Converter={StaticResource EnumToBool}, ConverterParameter=Week}" />
+                <RadioButton Content="月" GroupName="Gran" Margin="10,0,0,0"
+                             IsChecked="{Binding Granularity, Converter={StaticResource EnumToBool}, ConverterParameter=Month}" />
+
+                <Button Content="刷新" Style="{StaticResource GhostButton}" Margin="20,0,0,0"
+                        Command="{Binding RefreshCommand}" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="2" Background="#FF2A2416" BorderBrush="#FF5A4720" BorderThickness="1"
+                CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+            <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource WarnBrush}"
+                       FontSize="11.5" TextWrapping="Wrap" />
+        </Border>
+
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="330" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10"
+                    Padding="12" Margin="0,0,10,0">
+                <lvc:CartesianChart Series="{Binding Series}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}"
+                                    LegendPosition="Top" Background="Transparent" />
+            </Border>
+
+            <Border Grid.Column="1" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10"
+                    Padding="8" >
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="流量排行榜（点击可查看单软件历史）"
+                               Style="{StaticResource CardLabel}" Margin="6,4,6,8" />
+                    <ListBox Grid.Row="1" ItemsSource="{Binding Ranking}"
+                             SelectedItem="{Binding SelectedRank, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4,3">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="{Binding DisplayName}" FontSize="12"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Grid.Row="1" Orientation="Horizontal">
+                                        <TextBlock Text="↑" FontSize="10" Foreground="{StaticResource UpBrush}" />
+                                        <TextBlock Text="{Binding UpText}" FontSize="10"
+                                                   Foreground="{StaticResource TextMutedBrush}" />
+                                        <TextBlock Text="  ↓" FontSize="10" Foreground="{StaticResource DownBrush}" />
+                                        <TextBlock Text="{Binding DownText}" FontSize="10"
+                                                   Foreground="{StaticResource TextMutedBrush}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <TextBlock Grid.Row="4" Text="提示：月粒度按 30 天近似桶，周/月桶按本地时间对齐；历史仅从软件启动后开始收集。"
+                   Style="{StaticResource Muted}" Margin="0,8,0,0" FontSize="11" />
+    </Grid>
+</UserControl>

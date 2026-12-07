@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>NetMonitor.Storage</RootNamespace>
+    <AssemblyName>NetMonitor.Storage</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 9.x 支持 netstandard2.0，可被 net8.0 引用；10.x 起只面向 net10，别乱升 -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.23" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetMonitor.Core\NetMonitor.Core.csproj" />
+  </ItemGroup>
+
+</Project>

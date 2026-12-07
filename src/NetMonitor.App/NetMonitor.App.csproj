@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- LiveCharts2 的 SkiaSharp.Views.WPF 3.x 只提供 net8.0-windows10.0.19041 资产，
+         用 net8.0-windows7.0 会静默回退到 .NET Framework 程序集（NU1701），运行时崩溃。
+         因此这里显式对齐到 Win10 2004+，与需求"Windows 10/11"一致。 -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- 托盘图标用 WinForms 的 NotifyIcon；WPF + WinForms 可共存 -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>NetMonitor.App</RootNamespace>
+    <AssemblyName>NetMonitor</AssemblyName>
+    <!-- 需要管理员：ETW Kernel-Network 实时会话要求高完整性级别 -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.2.0" />
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NetMonitor.Core\NetMonitor.Core.csproj" />
+    <ProjectReference Include="..\NetMonitor.Capture\NetMonitor.Capture.csproj" />
+    <ProjectReference Include="..\NetMonitor.Storage\NetMonitor.Storage.csproj" />
+  </ItemGroup>
+
+</Project>
